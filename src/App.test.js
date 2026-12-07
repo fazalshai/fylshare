@@ -320,3 +320,145 @@ test("6. RewardsInvite stays hidden when no campaign is active and renders dismi
   fireEvent.click(dismissBtn);
   expect(screen.queryByText(/Optional: join Fylshare Rewards/i)).toBeNull();
 });
+
+test("7. Share Text sender toggle hides Rewards email, enforces 100 KB UTF-8 & consent, and reuses code/QR/revoke card", async () => {
+  global.fetch = jest.fn((url) => {
+    if (String(url).includes("/api/text-shares")) {
+      return Promise.resolve({
+        ok: true,
+        status: 201,
+        json: async () => ({
+          message: "Text share created",
+          type: "text",
+          transferId: "tr_txt_ui_1",
+          code: "654321",
+          shareToken: "tok_text_share_1234567890",
+          revokeToken: "rev_text_share_1234567890",
+          createdAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+          status: "available",
+          scanStatus: "passed",
+          fileCount: 1,
+          totalBytes: 24,
+        }),
+      });
+    }
+    return Promise.resolve({ ok: true, json: async () => ({ active: false }) });
+  });
+
+  render(
+    <MemoryRouter initialEntries={["/"]}>
+      <AppContent />
+    </MemoryRouter>
+  );
+
+  // Files is default; Rewards email field is visible
+  const filesTab = screen.getByRole("tab", { name: /^Files$/i });
+  const textTab = screen.getByRole("tab", { name: /^Text$/i });
+  expect(filesTab).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByLabelText(/Email ID for Fylshare Rewards/i)).toBeInTheDocument();
+
+  // Switch to Text tab -> hides Rewards email, shows textarea + warning hint
+  fireEvent.click(textTab);
+  expect(textTab).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByLabelText(/Email ID for Fylshare Rewards/i)).toBeNull();
+  expect(
+    screen.getByText(/Don't paste passwords, API keys or private keys\. Anyone with the code can read this\./i)
+  ).toBeInTheDocument();
+
+  const submitBtn = screen.getByRole("button", { name: /Share Text & Generate Code/i });
+  expect(submitBtn).toBeDisabled();
+
+  const textarea = screen.getByLabelText(/Paste or type text to share/i);
+  // Over 100 KB stays disabled even if consent is ticked
+  const consentCheckbox = screen.getByRole("checkbox");
+  fireEvent.click(consentCheckbox);
+  fireEvent.change(textarea, { target: { value: "a".repeat(100 * 1024 + 5) } });
+  expect(submitBtn).toBeDisabled();
+
+  // Valid non-empty text within 100 KB enables submit
+  fireEvent.change(textarea, { target: { value: "Hello shared note\tline2" } });
+  expect(submitBtn).not.toBeDisabled();
+
+  fireEvent.click(submitBtn);
+
+  await waitFor(() => {
+    expect(screen.getByText("Ready to share")).toBeInTheDocument();
+  });
+  expect(screen.getAllByText("654321").length).toBeGreaterThan(0);
+  expect(screen.getByText(/Revoke transfer & delete stored files/i)).toBeInTheDocument();
+  expect(screen.getByText(/Text \(\.txt\)/i)).toBeInTheDocument();
+  // Rewards invitation is NOT rendered for text shares
+  expect(screen.queryByText(/Optional: join Fylshare Rewards/i)).toBeNull();
+});
+
+test("8. Share Text recipient viewer renders XSS payloads safely as plain escaped text with Copy/Download/Wrap and sets noindex", async () => {
+  const maliciousPayload =
+    '<script>window.__xssFired=true;</script><img src=x onerror="window.__imgXss=true">\n' +
+    "https://evil.example.com\n" +
+    "مرحبا بالعالم 🚀\tindented";
+
+  global.fetch = jest.fn((url) => {
+    if (String(url).endsWith("/api/uploads/654321")) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          transferId: "tr_txt_view_1",
+          type: "text",
+          name: "Security Check Note",
+          status: "available",
+          expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
+          fileCount: 1,
+          rawEndpoint: "/api/uploads/654321/raw",
+          files: [{ index: 0, fileId: "f_1", name: "Security_Check_Note.txt", size: 120 }],
+        }),
+      });
+    }
+    if (String(url).endsWith("/api/uploads/654321/raw")) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => maliciousPayload,
+      });
+    }
+    return Promise.resolve({ ok: true, json: async () => ({}) });
+  });
+
+  const { container } = render(
+    <MemoryRouter initialEntries={["/search?code=654321"]}>
+      <AppContent />
+    </MemoryRouter>
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText(/Shared Text \(\.txt\)/i)).toBeInTheDocument();
+  });
+
+  // Robots noindex meta tag is set for /search
+  const robotsMeta = document.querySelector("meta[name='robots']");
+  expect(robotsMeta).not.toBeNull();
+  expect(robotsMeta.getAttribute("content")).toBe("noindex, nofollow");
+
+  // XSS never executes and no active <script>, <img>, or auto-linked <a> tags are created from text
+  expect(window.__xssFired).toBeUndefined();
+  expect(window.__imgXss).toBeUndefined();
+  const preEl = container.querySelector("pre");
+  expect(preEl).not.toBeNull();
+  expect(preEl.getAttribute("dir")).toBe("auto");
+  expect(preEl.textContent).toBe(maliciousPayload);
+  expect(preEl.querySelector("script")).toBeNull();
+  expect(preEl.querySelector("img")).toBeNull();
+  expect(container.querySelector('a[href*="evil.example.com"]')).toBeNull();
+
+  // Controls exist and Wrap toggle switches whitespace class
+  expect(screen.getByRole("button", { name: /Copy to clipboard/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Download \.txt/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Report Abuse or Prohibited Content/i })).toBeInTheDocument();
+
+  const wrapBtn = screen.getByRole("button", { name: /Wrap: On/i });
+  expect(preEl.className).toContain("whitespace-pre-wrap");
+  fireEvent.click(wrapBtn);
+  expect(screen.getByRole("button", { name: /Wrap: Off/i })).toBeInTheDocument();
+  expect(preEl.className).not.toContain("whitespace-pre-wrap");
+});

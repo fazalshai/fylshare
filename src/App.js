@@ -116,6 +116,19 @@ export function AppContent() {
       descTag.setAttribute("content", seo.description);
     }
 
+    const shouldNoIndex = isAdminRoute || cleanPath === "/search";
+    let robotsTag = document.querySelector("meta[name='robots']");
+    if (shouldNoIndex) {
+      if (!robotsTag) {
+        robotsTag = document.createElement("meta");
+        robotsTag.setAttribute("name", "robots");
+        document.head.appendChild(robotsTag);
+      }
+      robotsTag.setAttribute("content", "noindex, nofollow");
+    } else if (robotsTag) {
+      robotsTag.setAttribute("content", "index, follow");
+    }
+
     // Only track public page views when user has opted in; /admin is always excluded
     if (!isAdminRoute && consentChoice === "granted") {
       trackPageView(cleanPath, seo.title);

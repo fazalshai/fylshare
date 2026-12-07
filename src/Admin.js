@@ -150,6 +150,7 @@ export default function Admin() {
   // Selected Transfer Details & Modals
   const [selectedTransfer, setSelectedTransfer] = useState(null);
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState(null);
+  const [auditedTextView, setAuditedTextView] = useState(null);
   const [actionBanner, setActionBanner] = useState(null);
 
   const pollTimerRef = useRef(null);
@@ -400,7 +401,13 @@ export default function Admin() {
         }
       );
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.downloadUrl) {
+      if (res.ok && data.type === "text" && typeof data.textContent === "string") {
+        setAuditedTextView({
+          transferId: transferObj.transferId || transferObj.id,
+          fileName: transferObj.files?.[fileIdx]?.name || "shared-note.txt",
+          textContent: data.textContent,
+        });
+      } else if (res.ok && data.downloadUrl) {
         window.open(data.downloadUrl, "_blank", "noopener,noreferrer");
       } else {
         setActionBanner({
@@ -1107,6 +1114,15 @@ export default function Admin() {
                                 {item.label}
                               </td>
                               <td className="py-3 px-4 whitespace-nowrap text-[#1D1D1F]">
+                                <span
+                                  className={`mr-1.5 inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide border ${
+                                    item.type === "text"
+                                      ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                      : "bg-[#F5F5F7] text-[#6E6E73] border-[#D2D2D7]"
+                                  }`}
+                                >
+                                  {item.type === "text" ? "Text" : "File"}
+                                </span>
                                 <span className="font-semibold">{item.fileCount}</span>{" "}
                                 {item.fileCount === 1 ? "file" : "files"}{" "}
                                 <span className="text-[#6E6E73] text-[12px]">
@@ -1207,9 +1223,12 @@ export default function Admin() {
 
                     <dl className="grid grid-cols-2 gap-y-2.5 gap-x-4 text-[12px]">
                       <div>
-                        <dt className="text-[#6E6E73]">Status</dt>
-                        <dd className="mt-0.5">
+                        <dt className="text-[#6E6E73]">Status &amp; Type</dt>
+                        <dd className="mt-0.5 flex items-center gap-1.5">
                           <StatusBadge status={selectedTransfer.status} />
+                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase border bg-[#F5F5F7] text-[#1D1D1F] border-[#D2D2D7]">
+                            {selectedTransfer.type === "text" ? "Text (.txt)" : "Files"}
+                          </span>
                         </dd>
                       </div>
                       <div>
@@ -1720,6 +1739,53 @@ export default function Admin() {
           </div>
         )}
       </div>
+
+      {/* Modal: Audited Read-Only Text Share Content */}
+      {auditedTextView && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-[#D2D2D7] rounded-2xl max-w-2xl w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-[16px] font-semibold text-[#1D1D1F]">
+                  Audited Text Share Content
+                </h3>
+                <p className="text-[11px] font-mono text-[#6E6E73] mt-0.5">
+                  {auditedTextView.transferId} · {auditedTextView.fileName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuditedTextView(null)}
+                className="text-[#6E6E73] hover:text-[#1D1D1F] p-1"
+                aria-label="Close audited text viewer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="rounded-xl border border-[#D2D2D7] bg-[#F5F5F7] p-4 max-h-[60vh] overflow-auto">
+              <pre
+                dir="auto"
+                className="m-0 font-mono text-[12.5px] leading-relaxed text-[#1D1D1F] whitespace-pre-wrap break-words"
+              >
+                {auditedTextView.textContent}
+              </pre>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setAuditedTextView(null)}
+                className="px-4 py-2 rounded-lg border border-[#D2D2D7] text-[12px] font-medium text-[#1D1D1F]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal: Confirm Destructive Deletion */}
       {confirmDeleteTarget && (

@@ -37,10 +37,19 @@ function reportUploadTelemetry(eventId, status) {
 
 const MAX_FILES = 10;
 const MAX_TOTAL_BYTES = 1024 * 1024 * 1024; // 1 GB
+const MAX_TEXT_SHARE_BYTES = config.MAX_TEXT_SHARE_BYTES || 100 * 1024; // 100 KB UTF-8
 const BLOCKED_EXTENSIONS =
   /\.(exe|dll|bat|cmd|scr|vbs|vbe|jse|wsf|wsh|msi|msp|com|pif|cpl|hta|ps1|reg|apk|dmg|pkg|deb|rpm|iso|img)$/i;
 
 const RECENT_STORAGE_KEY = "fylshare_device_transfers_v2";
+
+function getUtf8ByteLength(str) {
+  const s = String(str || "");
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(s).length;
+  }
+  return unescape(encodeURIComponent(s)).length;
+}
 
 function formatBytes(bytes) {
   const n = Number(bytes) || 0;
@@ -69,6 +78,8 @@ export default function Home() {
   const xhrRef = useRef(null);
   const uploadEventIdRef = useRef(null);
 
+  const [shareMode, setShareMode] = useState("files"); // "files" | "text"
+  const [textShareContent, setTextShareContent] = useState("");
   const [label, setLabel] = useState("");
   const [rewardEmail, setRewardEmail] = useState(
     () => localStorage.getItem("fylshare_rewards_email") || ""
@@ -341,6 +352,7 @@ export default function Home() {
 
       const ticket = {
         transferId: responseData.transferId,
+        type: responseData.type || "file",
         code: responseData.code,
         shareUrl,
         revokeToken: responseData.revokeToken || null,
@@ -386,6 +398,140 @@ export default function Home() {
         size_bucket: getSizeBucket(totalSize),
         transfer_type: "anonymous",
         error_category: "upload_error",
+      });
+    }
+  };
+
+  const textByteCount = getUtf8ByteLength(textShareContent);
+  const isTextReadyToSubmit =
+    textShareContent.trim().length > 0 &&
+    textByteCount <= MAX_TEXT_SHARE_BYTES &&
+    qualityTermsAccepted;
+
+  const handleTextSubmit = async () => {
+    if (!textShareContent.trim()) {
+      setUploadErrorMsg("Paste or enter some text before sharing.");
+      return;
+    }
+    if (textByteCount > MAX_TEXT_SHARE_BYTES) {
+      setUploadErrorMsg(
+        `Text exceeds the ${Math.round(MAX_TEXT_SHARE_BYTES / 1024)} KB UTF-8 limit.`
+      );
+      return;
+    }
+    if (!qualityTermsAccepted) {
+      setUploadErrorMsg(
+        "Please accept the Terms, Privacy Notice, and monitoring agreement before sharing."
+      );
+      return;
+    }
+
+    setUploadErrorMsg("");
+    setUploadState("processing");
+
+    trackEvent("upload_started", {
+      file_count: 1,
+      size_bucket: getSizeBucket(textByteCount),
+      transfer_type: "anonymous",
+    });
+
+    let currentGeo = geoDetails;
+    if (!currentGeo.countryCode && typeof window !== "undefined") {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1200);
+        const r = await fetch("https://ipwho.is/", { signal: controller.signal });
+        clearTimeout(timer);
+        const data = await r.json();
+        if (data && data.country_code) {
+          currentGeo = {
+            city: data.city || "",
+            region: data.region || "",
+            countryCode: data.country_code || "",
+            countryName: data.country || "",
+          };
+          setGeoDetails(currentGeo);
+        }
+      } catch {
+        // Fallback to server headers
+      }
+    }
+
+    const textEventId = newEventId("txt");
+    try {
+      const res = await fetch(`${config.API_BASE_URL}/api/text-shares`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...activityHeaders({ "X-Event-Id": textEventId }),
+        },
+        body: JSON.stringify({
+          text: textShareContent,
+          name: label.trim().slice(0, 80),
+          termsAccepted: true,
+          city: currentGeo.city || undefined,
+          region: currentGeo.region || undefined,
+          countryCode: currentGeo.countryCode || undefined,
+          countryName: currentGeo.countryName || undefined,
+        }),
+      });
+      const responseData = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(responseData.error || responseData.message || "Could not share text.");
+      }
+
+      const shareUrl = responseData.shareToken
+        ? `${window.location.origin}/search?token=${encodeURIComponent(
+            responseData.shareToken
+          )}`
+        : `${window.location.origin}/search?code=${encodeURIComponent(responseData.code)}`;
+
+      const ticket = {
+        transferId: responseData.transferId,
+        type: "text",
+        code: responseData.code,
+        shareUrl,
+        revokeToken: responseData.revokeToken || null,
+        label: label.trim() || "Shared note (.txt)",
+        fileCount: responseData.fileCount || 1,
+        totalBytes: responseData.totalBytes || textByteCount,
+        createdAt: responseData.createdAt || new Date().toISOString(),
+        expiresAt: responseData.expiresAt || null,
+        scanStatus: responseData.scanStatus || "passed",
+        rewardEnrollment: null,
+        uploadPointsAwarded: 0,
+      };
+
+      setActiveTransfer(ticket);
+      setUploadState("success");
+      setTextShareContent("");
+      setLabel("");
+
+      const updatedRecent = [
+        ticket,
+        ...recentTransfers.filter((t) => t.code !== ticket.code),
+      ].slice(0, 5);
+      setRecentTransfers(updatedRecent);
+      try {
+        localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(updatedRecent));
+      } catch {
+        // Ignore quota errors
+      }
+
+      trackEvent("upload_completed", {
+        file_count: 1,
+        size_bucket: getSizeBucket(ticket.totalBytes),
+        transfer_type: "anonymous",
+        status: "available",
+      });
+    } catch (err) {
+      setUploadState("error");
+      setUploadErrorMsg(err.message || "Could not share text. Please retry.");
+      trackEvent("upload_failed", {
+        file_count: 1,
+        size_bucket: getSizeBucket(textByteCount),
+        transfer_type: "anonymous",
+        error_category: "text_share_error",
       });
     }
   };
@@ -521,7 +667,7 @@ export default function Home() {
                     }}
                     className="text-[13px] font-medium text-[#0066CC] hover:text-[#0055B3]"
                   >
-                    Send another file
+                    {activeTransfer.type === "text" ? "Send another" : "Send another file"}
                   </button>
                 </div>
 
@@ -611,7 +757,10 @@ export default function Home() {
                   <div className="flex items-center gap-2">
                     <Clock size={14} className="text-[#6E6E73] shrink-0" />
                     <span>
-                      {activeTransfer.fileCount} file(s) ({formatBytes(activeTransfer.totalBytes)}) ·{" "}
+                      {activeTransfer.type === "text"
+                        ? `Text note (.txt, ${formatBytes(activeTransfer.totalBytes)})`
+                        : `${activeTransfer.fileCount} file(s) (${formatBytes(activeTransfer.totalBytes)})`}{" "}
+                      ·{" "}
                       <strong className="text-[#1D1D1F]">
                         {activeTransfer.expiresAt
                           ? `Expires ${formatExpiryDate(activeTransfer.expiresAt)}`
@@ -635,91 +784,178 @@ export default function Home() {
                   )}
                 </div>
 
-                {/* Optional rewards invitation with inline email verification */}
-                <RewardsInvite transfer={activeTransfer} showInlineEnrollment={true} />
+                {/* Optional rewards invitation with inline email verification (files only; text shares earn 0 rewards) */}
+                {activeTransfer.type !== "text" && (
+                  <RewardsInvite transfer={activeTransfer} showInlineEnrollment={true} />
+                )}
               </div>
             ) : (
               <div className="space-y-5">
-                <div className="flex items-baseline justify-between">
-                  <h2 className="text-[19px] font-semibold text-[#1D1D1F]">
-                    Send Files
-                  </h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div
+                    role="tablist"
+                    aria-label="Share mode"
+                    className="inline-flex items-center p-1 rounded-xl bg-[#F5F5F7] border border-[#D2D2D7]"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={shareMode === "files"}
+                      onClick={() => {
+                        setShareMode("files");
+                        setUploadErrorMsg("");
+                      }}
+                      disabled={uploadState === "uploading" || uploadState === "processing"}
+                      className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold transition-colors ${
+                        shareMode === "files"
+                          ? "bg-white text-[#1D1D1F] shadow-sm"
+                          : "text-[#6E6E73] hover:text-[#1D1D1F]"
+                      }`}
+                    >
+                      Files
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={shareMode === "text"}
+                      onClick={() => {
+                        setShareMode("text");
+                        setUploadErrorMsg("");
+                      }}
+                      disabled={uploadState === "uploading" || uploadState === "processing"}
+                      className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold transition-colors ${
+                        shareMode === "text"
+                          ? "bg-white text-[#1D1D1F] shadow-sm"
+                          : "text-[#6E6E73] hover:text-[#1D1D1F]"
+                      }`}
+                    >
+                      Text
+                    </button>
+                  </div>
+
                   <span className="text-[12px] text-[#6E6E73]">
-                    Up to 10 files · 1 GB max
+                    {shareMode === "files"
+                      ? "Up to 10 files · 1 GB max"
+                      : `Saved as .txt · ${Math.round(MAX_TEXT_SHARE_BYTES / 1024)} KB UTF-8 max`}
                   </span>
                 </div>
 
-                {/* Dropzone */}
-                <div
-                  {...getRootProps()}
-                  className={`rounded-2xl border border-dashed p-7 sm:p-9 text-center transition-colors cursor-pointer ${
-                    isDragActive
-                      ? "border-[#0066CC] bg-[#0066CC]/[0.04]"
-                      : "border-[#D2D2D7] bg-[#F5F5F7]/70 hover:bg-[#F5F5F7] hover:border-[#6E6E73]"
-                  }`}
-                >
-                  <label htmlFor="file-upload-input" className="sr-only">
-                    Select files to upload
-                  </label>
-                  <input
-                    {...getInputProps({
-                      id: "file-upload-input",
-                      "aria-label": "Select files to upload",
-                    })}
-                  />
-                  <div className="w-11 h-11 rounded-full bg-white border border-[#D2D2D7] flex items-center justify-center mx-auto mb-3 text-[#0066CC] shadow-sm">
-                    <Upload size={20} />
-                  </div>
-                  <p className="text-[15px] font-medium text-[#1D1D1F]">
-                    Drag and drop files here, or{" "}
-                    <span className="text-[#0066CC] underline">browse</span>
-                  </p>
-                  <p className="text-[12px] text-[#6E6E73] mt-1.5 max-w-md mx-auto leading-relaxed">
-                    Supported: PDF, Office docs, images, audio/video, ZIP/7Z/TAR archives, CAD/design, and source code. Raw executables (.exe, .bat, .msi, .apk, .dmg) are blocked.
-                  </p>
-                </div>
+                {shareMode === "files" ? (
+                  <>
+                    {/* Dropzone */}
+                    <div
+                      {...getRootProps()}
+                      className={`rounded-2xl border border-dashed p-7 sm:p-9 text-center transition-colors cursor-pointer ${
+                        isDragActive
+                          ? "border-[#0066CC] bg-[#0066CC]/[0.04]"
+                          : "border-[#D2D2D7] bg-[#F5F5F7]/70 hover:bg-[#F5F5F7] hover:border-[#6E6E73]"
+                      }`}
+                    >
+                      <label htmlFor="file-upload-input" className="sr-only">
+                        Select files to upload
+                      </label>
+                      <input
+                        {...getInputProps({
+                          id: "file-upload-input",
+                          "aria-label": "Select files to upload",
+                        })}
+                      />
+                      <div className="w-11 h-11 rounded-full bg-white border border-[#D2D2D7] flex items-center justify-center mx-auto mb-3 text-[#0066CC] shadow-sm">
+                        <Upload size={20} />
+                      </div>
+                      <p className="text-[15px] font-medium text-[#1D1D1F]">
+                        Drag and drop files here, or{" "}
+                        <span className="text-[#0066CC] underline">browse</span>
+                      </p>
+                      <p className="text-[12px] text-[#6E6E73] mt-1.5 max-w-md mx-auto leading-relaxed">
+                        Supported: PDF, Office docs, images, audio/video, ZIP/7Z/TAR archives, CAD/design, and source code. Raw executables (.exe, .bat, .msi, .apk, .dmg) are blocked.
+                      </p>
+                    </div>
 
-                {/* Selected Files List */}
-                {files.length > 0 && (
-                  <div className="rounded-xl border border-[#D2D2D7] bg-[#F5F5F7]/50 p-4 space-y-2.5">
-                    <div className="flex items-center justify-between text-[12px] font-medium text-[#6E6E73] pb-1 border-b border-[#D2D2D7]/60">
-                      <span>
-                        {files.length} of {MAX_FILES} files selected
-                      </span>
-                      <span>
-                        {formatBytes(totalSelectedBytes)} / 1 GB
+                    {/* Selected Files List */}
+                    {files.length > 0 && (
+                      <div className="rounded-xl border border-[#D2D2D7] bg-[#F5F5F7]/50 p-4 space-y-2.5">
+                        <div className="flex items-center justify-between text-[12px] font-medium text-[#6E6E73] pb-1 border-b border-[#D2D2D7]/60">
+                          <span>
+                            {files.length} of {MAX_FILES} files selected
+                          </span>
+                          <span>
+                            {formatBytes(totalSelectedBytes)} / 1 GB
+                          </span>
+                        </div>
+                        <ul className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                          {files.map((file, idx) => (
+                            <li
+                              key={`${file.name}-${idx}`}
+                              className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-[#D2D2D7]/60 text-[13px]"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <FileText size={15} className="text-[#6E6E73] shrink-0" />
+                                <span className="truncate text-[#1D1D1F] font-medium">
+                                  {file.name}
+                                </span>
+                                <span className="text-[11px] text-[#6E6E73] shrink-0">
+                                  ({formatBytes(file.size)})
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => removeSelectedFile(idx)}
+                                disabled={
+                                  uploadState === "uploading" ||
+                                  uploadState === "processing"
+                                }
+                                className="text-[#6E6E73] hover:text-red-600 p-1 rounded"
+                                aria-label={`Remove ${file.name}`}
+                              >
+                                <X size={14} />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="share-text-input"
+                        className="block text-[13px] font-medium text-[#1D1D1F]"
+                      >
+                        Paste or type text to share
+                      </label>
+                      <span
+                        className={`text-[11.5px] font-mono ${
+                          textByteCount > MAX_TEXT_SHARE_BYTES
+                            ? "text-red-600 font-semibold"
+                            : "text-[#6E6E73]"
+                        }`}
+                      >
+                        {textShareContent.length.toLocaleString()} chars ·{" "}
+                        {textByteCount.toLocaleString()} /{" "}
+                        {MAX_TEXT_SHARE_BYTES.toLocaleString()} bytes
                       </span>
                     </div>
-                    <ul className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-                      {files.map((file, idx) => (
-                        <li
-                          key={`${file.name}-${idx}`}
-                          className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-[#D2D2D7]/60 text-[13px]"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <FileText size={15} className="text-[#6E6E73] shrink-0" />
-                            <span className="truncate text-[#1D1D1F] font-medium">
-                              {file.name}
-                            </span>
-                            <span className="text-[11px] text-[#6E6E73] shrink-0">
-                              ({formatBytes(file.size)})
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => removeSelectedFile(idx)}
-                            disabled={
-                              uploadState === "uploading" ||
-                              uploadState === "processing"
-                            }
-                            className="text-[#6E6E73] hover:text-red-600 p-1 rounded"
-                            aria-label={`Remove ${file.name}`}
-                          >
-                            <X size={14} />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
+                    <textarea
+                      id="share-text-input"
+                      rows={8}
+                      value={textShareContent}
+                      onChange={(e) => {
+                        setTextShareContent(e.target.value);
+                        if (uploadErrorMsg) setUploadErrorMsg("");
+                      }}
+                      disabled={uploadState === "processing"}
+                      placeholder="Paste a link, code snippet, address, or note..."
+                      className={`w-full px-3.5 py-3 rounded-2xl bg-[#F5F5F7]/70 focus:bg-white border text-[13.5px] font-mono text-[#1D1D1F] placeholder-[#6E6E73]/70 resize-y min-h-[190px] ${
+                        textByteCount > MAX_TEXT_SHARE_BYTES
+                          ? "border-red-400 focus:border-red-500"
+                          : "border-[#D2D2D7] focus:border-[#0066CC]"
+                      }`}
+                    />
+                    <p className="text-[11.5px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-3 py-2">
+                      Don&apos;t paste passwords, API keys or private keys. Anyone with the code can read this.
+                    </p>
                   </div>
                 )}
 
@@ -749,51 +985,53 @@ export default function Home() {
                   </p>
                 </div>
 
-                {/* Integrated Single-Step Optional Email ID for Fylshare Rewards */}
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                    <label
-                      htmlFor="reward-email-input"
-                      className="block text-[13px] font-medium text-[#1D1D1F]"
-                    >
-                      Email ID for Fylshare Rewards{" "}
-                      <span className="text-[#6E6E73] font-normal">(optional)</span>
-                    </label>
-                    <Link
-                      to="/rewards"
-                      className="text-[11px] font-medium text-[#0066CC] hover:underline"
-                    >
-                      Amazon Gift Card Rewards · 1 pt/transfer, 2 pts/download →
-                    </Link>
-                  </div>
-                  <input
-                    id="reward-email-input"
-                    type="email"
-                    maxLength={160}
-                    placeholder="you@example.com — leave blank to share without joining rewards"
-                    value={rewardEmail}
-                    onChange={(e) => {
-                      setRewardEmail(e.target.value);
-                      if (!e.target.value.trim()) {
-                        try {
-                          localStorage.removeItem("fylshare_rewards_email");
-                        } catch {
-                          // ignore
+                {/* Integrated Single-Step Optional Email ID for Fylshare Rewards (Files mode only) */}
+                {shareMode === "files" && (
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                      <label
+                        htmlFor="reward-email-input"
+                        className="block text-[13px] font-medium text-[#1D1D1F]"
+                      >
+                        Email ID for Fylshare Rewards{" "}
+                        <span className="text-[#6E6E73] font-normal">(optional)</span>
+                      </label>
+                      <Link
+                        to="/rewards"
+                        className="text-[11px] font-medium text-[#0066CC] hover:underline"
+                      >
+                        Amazon Gift Card Rewards · 1 pt/transfer, 2 pts/download →
+                      </Link>
+                    </div>
+                    <input
+                      id="reward-email-input"
+                      type="email"
+                      maxLength={160}
+                      placeholder="you@example.com — leave blank to share without joining rewards"
+                      value={rewardEmail}
+                      onChange={(e) => {
+                        setRewardEmail(e.target.value);
+                        if (!e.target.value.trim()) {
+                          try {
+                            localStorage.removeItem("fylshare_rewards_email");
+                          } catch {
+                            // ignore
+                          }
                         }
+                      }}
+                      disabled={
+                        uploadState === "uploading" || uploadState === "processing"
                       }
-                    }}
-                    disabled={
-                      uploadState === "uploading" || uploadState === "processing"
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D2D2D7] text-[14px] text-[#1D1D1F] placeholder-[#6E6E73]/70 focus:border-[#0066CC]"
-                  />
-                  <p className="text-[11px] text-[#6E6E73] mt-1">
-                    Submits together with your upload when you click{" "}
-                    <strong>Upload &amp; Generate Code</strong>. Earn activity points toward Amazon
-                    Gift Card rewards (ranked by qualifying upload &amp; recipient download
-                    activity, never by signup order).
-                  </p>
-                </div>
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D2D2D7] text-[14px] text-[#1D1D1F] placeholder-[#6E6E73]/70 focus:border-[#0066CC]"
+                    />
+                    <p className="text-[11px] text-[#6E6E73] mt-1">
+                      Submits together with your upload when you click{" "}
+                      <strong>Upload &amp; Generate Code</strong>. Earn activity points toward Amazon
+                      Gift Card rewards (ranked by qualifying upload &amp; recipient download
+                      activity, never by signup order).
+                    </p>
+                  </div>
+                )}
 
                 {/* Validation / Error Banner */}
                 {uploadErrorMsg && (
@@ -874,22 +1112,37 @@ export default function Home() {
 
                 {/* Primary Action Button */}
                 <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={handleUploadSubmit}
-                    disabled={
-                      uploadState === "uploading" || uploadState === "processing"
-                    }
-                    className="w-full py-3 px-5 rounded-xl bg-[#0066CC] hover:bg-[#0055B3] disabled:opacity-50 text-white font-semibold text-[15px] transition-colors flex items-center justify-center gap-2"
-                  >
-                    {uploadState === "error" || uploadState === "cancelled" ? (
-                      <>
-                        <RefreshCw size={16} /> Retry Upload
-                      </>
-                    ) : (
-                      "Upload & Generate Code"
-                    )}
-                  </button>
+                  {shareMode === "files" ? (
+                    <button
+                      type="button"
+                      onClick={handleUploadSubmit}
+                      disabled={
+                        uploadState === "uploading" || uploadState === "processing"
+                      }
+                      className="w-full py-3 px-5 rounded-xl bg-[#0066CC] hover:bg-[#0055B3] disabled:opacity-50 text-white font-semibold text-[15px] transition-colors flex items-center justify-center gap-2"
+                    >
+                      {uploadState === "error" || uploadState === "cancelled" ? (
+                        <>
+                          <RefreshCw size={16} /> Retry Upload
+                        </>
+                      ) : (
+                        "Upload & Generate Code"
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleTextSubmit}
+                      disabled={!isTextReadyToSubmit || uploadState === "processing"}
+                      className="w-full py-3 px-5 rounded-xl bg-[#0066CC] hover:bg-[#0055B3] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-[15px] transition-colors flex items-center justify-center gap-2"
+                    >
+                      {uploadState === "processing"
+                        ? "Saving .txt & Generating Code..."
+                        : uploadState === "error"
+                        ? "Retry Text Share"
+                        : "Share Text & Generate Code"}
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -991,7 +1244,7 @@ export default function Home() {
                           </span>
                         </div>
                         <span className="text-[11px] text-[#6E6E73] shrink-0">
-                          {item.fileCount} file(s)
+                          {item.type === "text" ? "Text (.txt)" : `${item.fileCount} file(s)`}
                         </span>
                       </div>
 

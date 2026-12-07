@@ -13,6 +13,7 @@ const config = {
     process.env.REACT_APP_API_BASE_URL !== undefined
       ? process.env.REACT_APP_API_BASE_URL
       : defaultApiUrl,
+  MAX_TEXT_SHARE_BYTES: 100 * 1024, // 100 KB UTF-8 limit for Share Text
 };
 
 export default config;
