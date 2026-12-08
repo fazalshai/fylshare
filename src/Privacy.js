@@ -1,5 +1,4 @@
 import React from "react";
-import { Link } from "react-router-dom";
 
 export default function PrivacyPolicy() {
   return (
@@ -56,7 +55,7 @@ export default function PrivacyPolicy() {
                 C. Network IP, Location (City, State/Region &amp; Country) &amp; Compliance Audit Logs
               </h3>
               <p className="text-[#6E6E73] mt-0.5">
-                With your acceptance when uploading, we record your network IP address, consent timestamp, location details (city, state/region, and country), coarse device category, and transfer metadata (filenames, byte counts, timestamps) for service quality, abuse prevention, and legal accountability. If you revoke a transfer, stored file blobs are deleted immediately from cloud storage, while compliance audit metadata is retained so Fylshare can respond to DMCA notices, abuse reports, or lawful inquiries.
+                With your acceptance when uploading, we record your network IP address, consent timestamp, location details (city, state/region, and country), coarse device category, and transfer metadata (filenames, byte counts, timestamps) for service quality, abuse prevention, and legal accountability. Senders cannot revoke or pull back transfers once uploaded; if an administrator removes a transfer for abuse or DMCA compliance, stored file blobs are deleted while compliance audit metadata is retained so Fylshare can respond to DMCA notices, abuse reports, or lawful inquiries.
               </p>
             </div>
 
@@ -65,7 +64,7 @@ export default function PrivacyPolicy() {
                 D. Local Browser Storage
               </h3>
               <p className="text-[#6E6E73] mt-0.5">
-                To help you keep track of recent uploads without an account, your browser stores a list of up to 5 recent active transfers in <code className="font-mono">localStorage</code> on your device, including a revocation token that lets you delete your stored server files early.
+                To help you keep track of recent uploads without an account, your browser stores a list of up to 5 recent active transfers in <code className="font-mono">localStorage</code> on your device. Removing items from that list only clears your browser’s local shortcut history and does not delete stored transfers from Fylshare servers.
               </p>
             </div>
           </div>
@@ -185,11 +184,7 @@ export default function PrivacyPolicy() {
             6. Deletion Requests &amp; Contact
           </h2>
           <p className="text-[#6E6E73]">
-            If you uploaded an anonymous transfer from your current browser, you can delete the stored files immediately using the <strong>“Delete server files”</strong> action under “Recent transfers on this device” on the{" "}
-            <Link to="/" className="text-[#0066CC] hover:underline">
-              homepage
-            </Link>
-            . For privacy inquiries, takedown requests, or assistance, email{" "}
+            Transfers cannot be revoked or deleted directly by uploaders once submitted. For privacy inquiries, legal takedown requests, or assistance, email{" "}
             <a
               href="mailto:fylshare.official@gmail.com"
               className="text-[#0066CC] hover:underline"

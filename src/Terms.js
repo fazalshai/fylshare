@@ -68,10 +68,10 @@ export default function TermsOfService() {
 
         <section className="space-y-3 text-[15px] leading-relaxed">
           <h2 className="text-[20px] font-semibold">
-            4. File Storage, Sender Revocation &amp; Compliance Audit Logs
+            4. File Storage, Immutability &amp; Compliance Audit Logs
           </h2>
           <p className="text-[#6E6E73]">
-            Uploaded files remain accessible via their 6-digit code or share link until deleted by the sender (using their browser revocation token) or removed by an administrator. When you revoke or delete a transfer, stored file contents are deleted from cloud storage immediately and recipient downloads stop. However, to prevent misuse, Fylshare retains non-content operational and legal-compliance audit metadata (transfer ID, code history, filenames, byte size, timestamps, network IP, location, and terms acceptance) for abuse investigation, DMCA compliance, and cooperation with valid legal or law-enforcement requests.
+            Uploaded files and text shares remain accessible via their 6-digit code or share link until removed by an administrator or expired by retention policy. Senders cannot revoke or pull back transfers once uploaded. When an administrator deletes a transfer, stored file contents are deleted from cloud storage immediately and recipient downloads stop. However, to prevent misuse, Fylshare retains non-content operational and legal-compliance audit metadata (transfer ID, code history, filenames, byte size, timestamps, network IP, location, and terms acceptance) for abuse investigation, DMCA compliance, and cooperation with valid legal or law-enforcement requests.
           </p>
         </section>
 

@@ -42,7 +42,7 @@ export default function AboutUs() {
             Most everyday file transfers—moving a document to a shared computer, sending project drafts to a colleague, or transferring files between a desktop and a phone—do not require permanent cloud drive storage or account sign-ins.
           </p>
           <p className="text-[#6E6E73]">
-            When you upload a file to Fylshare, our server validates the file format, stores it privately on Google Cloud Storage, and generates a 6-digit retrieval code alongside a high-entropy QR link. You can also revoke and delete your uploaded files from our servers at any time.
+            When you upload a file or share text on Fylshare, our server validates the content, stores it privately on Google Cloud Storage, and generates a 6-digit retrieval code alongside a high-entropy QR link. Once uploaded, transfers cannot be revoked by the sender and remain recorded for legal accountability until expired or removed by an administrator.
           </p>
         </section>
 

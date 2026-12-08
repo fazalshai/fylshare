@@ -82,7 +82,7 @@ test("3. Homepage renders Apple-restrained Transfer & Receive interface without 
   expect(screen.getByRole("button", { name: /Accept Analytics/i })).toBeInTheDocument();
 });
 
-test("4. Recent transfers on this device separates local browser removal from server file deletion", async () => {
+test("4. Recent transfers on this device allows local browser removal without any server revoke/delete option", async () => {
   const futureExpiry = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
   localStorage.setItem(
     "fylshare_device_transfers_v2",
@@ -106,13 +106,13 @@ test("4. Recent transfers on this device separates local browser removal from se
   expect(screen.getByText("123456")).toBeInTheDocument();
   expect(screen.getByText("Synthetic Package")).toBeInTheDocument();
 
-  // Both distinct actions are clearly labelled
+  // Local browser removal exists, while sender server revoke/delete buttons do not
   const removeLocalBtn = screen.getByRole("button", { name: /Remove from browser/i });
-  const deleteServerBtn = screen.getByRole("button", { name: /Delete server files/i });
   expect(removeLocalBtn).toBeInTheDocument();
-  expect(deleteServerBtn).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Delete server files/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Revoke transfer/i })).toBeNull();
 
-  // Clicking "Remove from browser" clears local storage without calling DELETE/revoke on server
+  // Clicking "Remove from browser" clears local storage cleanly
   fireEvent.click(removeLocalBtn);
   await waitFor(() => {
     expect(screen.queryByText("Synthetic Package")).not.toBeInTheDocument();
@@ -387,7 +387,8 @@ test("7. Share Text sender toggle hides Rewards email, enforces 100 KB UTF-8 & c
     expect(screen.getByText("Ready to share")).toBeInTheDocument();
   });
   expect(screen.getAllByText("654321").length).toBeGreaterThan(0);
-  expect(screen.getByText(/Revoke transfer & delete stored files/i)).toBeInTheDocument();
+  expect(screen.queryByText(/Revoke transfer & delete stored files/i)).toBeNull();
+  expect(screen.queryByText(/Delete server files/i)).toBeNull();
   expect(screen.getByText(/Text \(\.txt\)/i)).toBeInTheDocument();
   // Rewards invitation is NOT rendered for text shares
   expect(screen.queryByText(/Optional: join Fylshare Rewards/i)).toBeNull();

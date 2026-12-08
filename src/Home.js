@@ -10,7 +10,6 @@ import {
   X,
   FileText,
   RefreshCw,
-  Trash2,
   ShieldAlert,
   Clock,
   Info,
@@ -98,7 +97,6 @@ export default function Home() {
   const [activeTransfer, setActiveTransfer] = useState(null);
   const [recentTransfers, setRecentTransfers] = useState([]);
   const [copiedKey, setCopiedKey] = useState(null);
-  const [revokingCode, setRevokingCode] = useState(null);
 
   // Quality & Monitoring Consent + City/State/Country Location
   const [qualityTermsAccepted, setQualityTermsAccepted] = useState(
@@ -687,69 +685,9 @@ export default function Home() {
       // Ignore
     }
     triggerToast(
-      "Removed from this browser's local list. Server files remain active until they expire or are revoked.",
+      "Removed from this browser's local list. Server transfers remain active and cannot be revoked by senders.",
       "info"
     );
-  };
-
-  // Revoke transfer & delete actual stored files on the server
-  const handleRevokeServerTransfer = async (transferItem) => {
-    if (!transferItem?.code || !transferItem?.revokeToken) {
-      triggerToast("Revocation token is unavailable for this transfer.", "error");
-      return;
-    }
-    if (
-      !window.confirm(
-        `Delete stored files for code ${transferItem.code} from Fylshare servers immediately? Recipients will no longer be able to download them.`
-      )
-    ) {
-      return;
-    }
-
-    setRevokingCode(transferItem.code);
-    try {
-      const res = await fetch(
-        `${config.API_BASE_URL}/api/uploads/${encodeURIComponent(
-          transferItem.code
-        )}/revoke`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Revoke-Token": transferItem.revokeToken,
-          },
-          body: JSON.stringify({ revokeToken: transferItem.revokeToken }),
-        }
-      );
-
-      if (res.ok) {
-        const next = recentTransfers.filter((t) => t.code !== transferItem.code);
-        setRecentTransfers(next);
-        localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
-        if (activeTransfer?.code === transferItem.code) {
-          setActiveTransfer(null);
-          setUploadState("idle");
-        }
-        trackEvent("deletion_completed", {
-          transfer_type: "anonymous",
-          status: "revoked",
-        });
-        triggerToast(
-          "Transfer revoked and stored files deleted from Fylshare servers.",
-          "success"
-        );
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        triggerToast(
-          errData.error || "Could not revoke transfer on server.",
-          "error"
-        );
-      }
-    } catch {
-      triggerToast("Network error while revoking transfer.", "error");
-    } finally {
-      setRevokingCode(null);
-    }
   };
 
   const totalSelectedBytes = files.reduce((sum, f) => sum + (f.size || 0), 0);
@@ -887,7 +825,7 @@ export default function Home() {
                   </div>
                 </div>
 
-                {/* Exact Server Expiry & Revoke Action */}
+                {/* Exact Server Expiry Info */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 text-[12px] text-[#6E6E73]">
                   <div className="flex items-center gap-2">
                     <Clock size={14} className="text-[#6E6E73] shrink-0" />
@@ -899,24 +837,10 @@ export default function Home() {
                       <strong className="text-[#1D1D1F]">
                         {activeTransfer.expiresAt
                           ? `Expires ${formatExpiryDate(activeTransfer.expiresAt)}`
-                          : "Available until deleted"}
+                          : "Available (cannot be revoked once uploaded)"}
                       </strong>
                     </span>
                   </div>
-
-                  {activeTransfer.revokeToken && (
-                    <button
-                      type="button"
-                      onClick={() => handleRevokeServerTransfer(activeTransfer)}
-                      disabled={revokingCode === activeTransfer.code}
-                      className="text-red-600 hover:text-red-700 font-medium flex items-center gap-1 self-start sm:self-auto"
-                    >
-                      <Trash2 size={13} />
-                      {revokingCode === activeTransfer.code
-                        ? "Deleting stored files..."
-                        : "Revoke transfer & delete stored files"}
-                    </button>
-                  )}
                 </div>
 
                 {/* Optional rewards invitation with inline email verification (files only; text shares earn 0 rewards) */}
@@ -1260,7 +1184,7 @@ export default function Home() {
                     </Link>
                     , and accept that Fylshare records transfer metadata, network IP, location
                     details (city, state/region, country), and audit logs for security, legal
-                    compliance, and quality monitoring (retained even if you later revoke the file).
+                    compliance, and quality monitoring (transfers cannot be revoked by senders once uploaded).
                   </span>
                 </label>
 
@@ -1351,7 +1275,7 @@ export default function Home() {
               </div>
               <ul className="space-y-1.5 leading-relaxed list-disc pl-4">
                 <li>
-                  <strong>Storage &amp; Control:</strong> Files are stored in private Google Cloud Storage buckets and remain available until you revoke them or request deletion.
+                  <strong>Storage &amp; Permanence:</strong> Files and text notes are stored in private Google Cloud Storage buckets and cannot be revoked or pulled back by senders once uploaded. Only administrator takedowns or configured expiry remove stored files.
                 </li>
                 <li>
                   <strong>Quality &amp; Location Monitoring:</strong> With your acceptance on upload, we record file sizes, timestamps, optional transfer labels, and location details (city, state/region, and country) for service quality, accuracy, and security monitoring.
@@ -1379,7 +1303,7 @@ export default function Home() {
                 </div>
 
                 <p className="text-[11px] text-[#6E6E73] leading-relaxed">
-                  Saved in this browser’s local storage only. Clearing this list from your browser does not delete files stored on Fylshare servers.
+                  Saved in this browser’s local storage only. Clearing this list only removes shortcuts from this browser—uploaded transfers cannot be revoked or deleted from Fylshare servers once submitted.
                 </p>
 
                 <ul className="space-y-2">
@@ -1419,19 +1343,6 @@ export default function Home() {
                             Remove from browser
                           </button>
                         </div>
-
-                        {item.revokeToken && (
-                          <button
-                            type="button"
-                            onClick={() => handleRevokeServerTransfer(item)}
-                            disabled={revokingCode === item.code}
-                            className="text-red-600 hover:underline font-medium"
-                          >
-                            {revokingCode === item.code
-                              ? "Deleting..."
-                              : "Delete server files"}
-                          </button>
-                        )}
                       </div>
                     </li>
                   ))}
@@ -1475,10 +1386,10 @@ export default function Home() {
 
             <div className="bg-white rounded-2xl p-6 border border-[#D2D2D7]/70 space-y-2">
               <h3 className="text-[16px] font-semibold text-[#1D1D1F]">
-                3. Sender Revocation &amp; Control
+                3. Legal Accountability &amp; Moderation
               </h3>
               <p className="text-[13px] text-[#6E6E73] leading-relaxed">
-                Your files stay available for your recipients until you choose to revoke the transfer and delete the stored files from your device or Workspace Box.
+                Submitted files and text notes cannot be revoked by uploaders once created and stay available until expiration or administrator takedown for abuse or legal compliance.
               </p>
             </div>
           </div>
