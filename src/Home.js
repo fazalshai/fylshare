@@ -872,6 +872,25 @@ export default function Home() {
                       </p>
                     </div>
 
+                    {files.length === 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F5F5F7]/80 border border-[#D2D2D7]/70 text-[12.5px]">
+                        <span className="text-[#6E6E73]">
+                          No files? Want to share text, links, or code instead?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShareMode("text");
+                            setUploadErrorMsg("");
+                          }}
+                          disabled={uploadState === "uploading" || uploadState === "processing"}
+                          className="font-semibold text-[#0066CC] hover:text-[#0055B3] hover:underline flex items-center gap-1"
+                        >
+                          Share Text (.txt) <ArrowRight size={13} />
+                        </button>
+                      </div>
+                    )}
+
                     {/* Selected Files List */}
                     {files.length > 0 && (
                       <div className="rounded-xl border border-[#D2D2D7] bg-[#F5F5F7]/50 p-4 space-y-2.5">

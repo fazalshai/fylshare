@@ -352,14 +352,15 @@ test("7. Share Text sender toggle hides Rewards email, enforces 100 KB UTF-8 & c
     </MemoryRouter>
   );
 
-  // Files is default; Rewards email field is visible
+  // Files is default; Rewards email field and "No files? Want to share text" quick prompt are visible
   const filesTab = screen.getByRole("tab", { name: /^Files$/i });
   const textTab = screen.getByRole("tab", { name: /^Text$/i });
   expect(filesTab).toHaveAttribute("aria-selected", "true");
   expect(screen.getByLabelText(/Email ID for Fylshare Rewards/i)).toBeInTheDocument();
+  expect(screen.getByText(/No files\? Want to share text/i)).toBeInTheDocument();
 
-  // Switch to Text tab -> hides Rewards email, shows textarea + warning hint
-  fireEvent.click(textTab);
+  // Switch via the "Share Text (.txt)" button -> hides Rewards email, shows textarea + warning hint
+  fireEvent.click(screen.getByRole("button", { name: /Share Text \(\.txt\)/i }));
   expect(textTab).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByLabelText(/Email ID for Fylshare Rewards/i)).toBeNull();
   expect(
