@@ -352,17 +352,17 @@ test("7. Share Text sender toggle hides Rewards email, enforces 100 KB UTF-8 & c
     </MemoryRouter>
   );
 
-  // Files is default; Rewards email field and "No files? Want to share text" quick prompt are visible
+  // Files is default; simple optional Email ID field and "No files? Want to share text" quick prompt are visible
   const filesTab = screen.getByRole("tab", { name: /^Files$/i });
   const textTab = screen.getByRole("tab", { name: /^Text$/i });
   expect(filesTab).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByLabelText(/Email ID for Fylshare Rewards/i)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Email ID/i)).toBeInTheDocument();
   expect(screen.getByText(/No files\? Want to share text/i)).toBeInTheDocument();
 
-  // Switch via the "Share Text (.txt)" button -> hides Rewards email, shows textarea + warning hint
+  // Switch via the "Share Text (.txt)" button -> hides Email ID, shows textarea + warning hint
   fireEvent.click(screen.getByRole("button", { name: /Share Text \(\.txt\)/i }));
   expect(textTab).toHaveAttribute("aria-selected", "true");
-  expect(screen.queryByLabelText(/Email ID for Fylshare Rewards/i)).toBeNull();
+  expect(screen.queryByLabelText(/Email ID/i)).toBeNull();
   expect(
     screen.getByText(/Don't paste passwords, API keys or private keys\. Anyone with the code can read this\./i)
   ).toBeInTheDocument();
@@ -567,6 +567,9 @@ test("9. Direct-to-Firebase Storage file upload uses /api/uploads/init -> signed
       "https://storage.googleapis.com/fileverse-krwk3.firebasestorage.app/signed-put"
     );
     expect(screen.getAllByText("778899").length).toBeGreaterThan(0);
+    // Simple 1-line optional post-upload email save appears without OTP or page redirects
+    expect(screen.getByRole("button", { name: /Save Email/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Open full Rewards page/i)).toBeNull();
   } finally {
     window.XMLHttpRequest = OriginalXHR;
   }

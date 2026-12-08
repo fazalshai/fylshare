@@ -17,7 +17,6 @@ import {
 import Toast from "./Toast";
 import config from "./config";
 import { trackEvent, getSizeBucket } from "./analytics";
-import RewardsInvite from "./RewardsInvite";
 import { activityHeaders, newEventId, setParticipantToken } from "./rewardsClient";
 
 // Record failed/cancelled upload attempts (idempotent by eventId). Never blocks the user.
@@ -97,6 +96,9 @@ export default function Home() {
   const [activeTransfer, setActiveTransfer] = useState(null);
   const [recentTransfers, setRecentTransfers] = useState([]);
   const [copiedKey, setCopiedKey] = useState(null);
+  const [quickEmailInput, setQuickEmailInput] = useState("");
+  const [quickEmailBusy, setQuickEmailBusy] = useState(false);
+  const [quickEmailError, setQuickEmailError] = useState("");
 
   // Quality & Monitoring Consent + City/State/Country Location
   const [qualityTermsAccepted, setQualityTermsAccepted] = useState(
@@ -692,6 +694,60 @@ export default function Home() {
 
   const totalSelectedBytes = files.reduce((sum, f) => sum + (f.size || 0), 0);
 
+  const handleQuickAttachEmail = async (e) => {
+    e.preventDefault();
+    const cleaned = quickEmailInput.trim().toLowerCase();
+    if (!cleaned || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+      setQuickEmailError("Enter a valid email address.");
+      return;
+    }
+    if (!activeTransfer?.code || !activeTransfer?.revokeToken) return;
+    setQuickEmailBusy(true);
+    setQuickEmailError("");
+    try {
+      const res = await fetch(`${config.API_BASE_URL}/api/rewards/quick-attach`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...activityHeaders() },
+        body: JSON.stringify({
+          code: activeTransfer.code,
+          revokeToken: activeTransfer.revokeToken,
+          email: cleaned,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Could not link email.");
+      }
+      if (data.participantToken) {
+        setParticipantToken(data.participantToken);
+      }
+      try {
+        localStorage.setItem("fylshare_rewards_email", cleaned);
+      } catch {
+        // ignore
+      }
+      setRewardEmail(cleaned);
+      setActiveTransfer((prev) =>
+        prev
+          ? {
+              ...prev,
+              rewardEnrollment: {
+                email: data.email || cleaned,
+                emailVerified: true,
+                participantId: data.participantId || null,
+              },
+            }
+          : prev
+      );
+      setQuickEmailInput("");
+      triggerToast(`Linked ${cleaned} to transfer ${activeTransfer.code}.`, "success");
+    } catch (err) {
+      setQuickEmailError(err.message || "Could not link email.");
+    } finally {
+      setQuickEmailBusy(false);
+    }
+  };
+
   return (
     <div className="bg-[#FFFFFF] text-[#1D1D1F]">
       {/* Toast Notification */}
@@ -843,10 +899,54 @@ export default function Home() {
                   </div>
                 </div>
 
-                {/* Optional rewards invitation with inline email verification (files only; text shares earn 0 rewards) */}
-                {activeTransfer.type !== "text" && (
-                  <RewardsInvite transfer={activeTransfer} showInlineEnrollment={true} />
-                )}
+                {/* Optional single-step email confirmation / quick attach (no redirects or OTP wall) */}
+                {activeTransfer.type !== "text" &&
+                  (activeTransfer.rewardEnrollment?.email ? (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-[12px] text-[#1D1D1F] flex items-center gap-2">
+                      <Check size={14} className="text-emerald-600 shrink-0" />
+                      <span>
+                        Optional email linked:{" "}
+                        <strong className="font-semibold">
+                          {activeTransfer.rewardEnrollment.email}
+                        </strong>
+                      </span>
+                    </div>
+                  ) : (
+                    activeTransfer.revokeToken && (
+                      <form
+                        onSubmit={handleQuickAttachEmail}
+                        className="rounded-xl border border-[#D2D2D7]/80 bg-[#F5F5F7] p-3 space-y-1.5"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                          <label htmlFor="post-upload-email-input" className="sr-only">
+                            Optional Email ID
+                          </label>
+                          <input
+                            id="post-upload-email-input"
+                            type="email"
+                            maxLength={160}
+                            value={quickEmailInput}
+                            onChange={(e) => {
+                              setQuickEmailInput(e.target.value);
+                              if (quickEmailError) setQuickEmailError("");
+                            }}
+                            placeholder="Optional: add your email ID (no sign-up or OTP required)"
+                            className="flex-1 px-3 py-1.5 rounded-lg bg-white border border-[#D2D2D7] text-[12.5px] text-[#1D1D1F] placeholder-[#6E6E73]/70 focus:border-[#0066CC]"
+                          />
+                          <button
+                            type="submit"
+                            disabled={quickEmailBusy || !quickEmailInput.trim()}
+                            className="px-3.5 py-1.5 rounded-lg bg-[#0066CC] hover:bg-[#0055B3] disabled:opacity-50 text-white text-[12px] font-semibold shrink-0"
+                          >
+                            {quickEmailBusy ? "Saving..." : "Save Email"}
+                          </button>
+                        </div>
+                        {quickEmailError && (
+                          <p className="text-[11px] text-red-600">{quickEmailError}</p>
+                        )}
+                      </form>
+                    )
+                  ))}
               </div>
             ) : (
               <div className="space-y-5">
@@ -1063,29 +1163,20 @@ export default function Home() {
                   </p>
                 </div>
 
-                {/* Integrated Single-Step Optional Email ID for Fylshare Rewards (Files mode only) */}
+                {/* Simple Single-Step Optional Email ID (Files mode only; no redirects or OTP) */}
                 {shareMode === "files" && (
                   <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                      <label
-                        htmlFor="reward-email-input"
-                        className="block text-[13px] font-medium text-[#1D1D1F]"
-                      >
-                        Email ID for Fylshare Rewards{" "}
-                        <span className="text-[#6E6E73] font-normal">(optional)</span>
-                      </label>
-                      <Link
-                        to="/rewards"
-                        className="text-[11px] font-medium text-[#0066CC] hover:underline"
-                      >
-                        Amazon Gift Card Rewards · 1 pt/transfer, 2 pts/download →
-                      </Link>
-                    </div>
+                    <label
+                      htmlFor="reward-email-input"
+                      className="block text-[13px] font-medium text-[#1D1D1F] mb-1"
+                    >
+                      Email ID <span className="text-[#6E6E73] font-normal">(optional)</span>
+                    </label>
                     <input
                       id="reward-email-input"
                       type="email"
                       maxLength={160}
-                      placeholder="you@example.com — leave blank to share without joining rewards"
+                      placeholder="you@example.com — optional, leave blank to skip"
                       value={rewardEmail}
                       onChange={(e) => {
                         setRewardEmail(e.target.value);
@@ -1103,10 +1194,7 @@ export default function Home() {
                       className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D2D2D7] text-[14px] text-[#1D1D1F] placeholder-[#6E6E73]/70 focus:border-[#0066CC]"
                     />
                     <p className="text-[11px] text-[#6E6E73] mt-1">
-                      Submits together with your upload when you click{" "}
-                      <strong>Upload &amp; Generate Code</strong>. Earn activity points toward Amazon
-                      Gift Card rewards (ranked by qualifying upload &amp; recipient download
-                      activity, never by signup order).
+                      Optional: enter your email to link this transfer for Fylshare Rewards. No extra steps or redirects needed.
                     </p>
                   </div>
                 )}
