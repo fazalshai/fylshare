@@ -463,3 +463,110 @@ test("8. Share Text recipient viewer renders XSS payloads safely as plain escape
   expect(screen.getByRole("button", { name: /Wrap: Off/i })).toBeInTheDocument();
   expect(preEl.className).not.toContain("whitespace-pre-wrap");
 });
+
+test("9. Direct-to-Firebase Storage file upload uses /api/uploads/init -> signed PUT -> /api/uploads/complete without proxying file bytes", async () => {
+  const OriginalXHR = window.XMLHttpRequest;
+  const xhrCalls = [];
+
+  class MockXHR {
+    constructor() {
+      this.upload = {};
+      this.headers = {};
+      this.status = 200;
+      this.responseText = "{}";
+    }
+    open(method, url) {
+      this.method = method;
+      this.url = url;
+    }
+    setRequestHeader(k, v) {
+      this.headers[k] = v;
+    }
+    send(body) {
+      xhrCalls.push({ method: this.method, url: this.url, headers: this.headers, body });
+      if (this.upload.onprogress) {
+        this.upload.onprogress({ lengthComputable: true, loaded: 10, total: 10 });
+      }
+      if (this.onload) this.onload();
+    }
+    abort() {
+      if (this.onabort) this.onabort();
+    }
+  }
+  window.XMLHttpRequest = MockXHR;
+
+  try {
+    global.fetch = jest.fn((url) => {
+      if (String(url).includes("/api/uploads/init")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            mode: "direct_gcs",
+            transferId: "tr_direct_ui_1",
+            pendingUploadToken: "pending_tok_123",
+            files: [
+              {
+                index: 0,
+                fileId: "f_1",
+                name: "report.pdf",
+                size: 16,
+                type: "application/pdf",
+                storagePath: "uploads/tr_direct_ui_1/f_1.pdf",
+                uploadUrl: "https://storage.googleapis.com/fileverse-krwk3.firebasestorage.app/signed-put",
+              },
+            ],
+          }),
+        });
+      }
+      if (String(url).includes("/api/uploads/complete")) {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({
+            message: "Upload complete",
+            type: "file",
+            transferId: "tr_direct_ui_1",
+            code: "778899",
+            shareToken: "tok_direct_1234567890",
+            revokeToken: "rev_direct_1234567890",
+            fileCount: 1,
+            totalBytes: 16,
+            createdAt: new Date().toISOString(),
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ active: false }) });
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppContent />
+      </MemoryRouter>
+    );
+
+    const fileInput = screen.getByLabelText(/Select files to upload/i);
+    const pdfFile = new File(["%PDF-1.7\n%%EOF"], "report.pdf", { type: "application/pdf" });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText("report.pdf")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /Upload & Generate Code/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Ready to share")).toBeInTheDocument();
+    });
+
+    expect(xhrCalls.length).toBe(1);
+    expect(xhrCalls[0].method).toBe("PUT");
+    expect(xhrCalls[0].url).toBe(
+      "https://storage.googleapis.com/fileverse-krwk3.firebasestorage.app/signed-put"
+    );
+    expect(screen.getAllByText("778899").length).toBeGreaterThan(0);
+  } finally {
+    window.XMLHttpRequest = OriginalXHR;
+  }
+});

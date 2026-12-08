@@ -76,6 +76,7 @@ function formatExpiryDate(isoString) {
 export default function Home() {
   const navigate = useNavigate();
   const xhrRef = useRef(null);
+  const uploadCancelledRef = useRef(false);
   const uploadEventIdRef = useRef(null);
 
   const [shareMode, setShareMode] = useState("files"); // "files" | "text"
@@ -207,6 +208,7 @@ export default function Home() {
   };
 
   const handleCancelUpload = () => {
+    uploadCancelledRef.current = true;
     if (xhrRef.current) {
       xhrRef.current.abort();
       xhrRef.current = null;
@@ -271,30 +273,34 @@ export default function Home() {
       }
     }
 
-    const formData = new FormData();
-    formData.append("name", label.trim().slice(0, 80));
-    formData.append("size", String(totalSize));
-    formData.append("termsAccepted", qualityTermsAccepted ? "true" : "false");
+    // One event ID per upload attempt: network retries with the same ID never double-count
+    const uploadEventId = newEventId("up");
+    uploadEventIdRef.current = uploadEventId;
+    uploadCancelledRef.current = false;
+
     if (rewardEmail.trim()) {
-      formData.append("rewardEmail", rewardEmail.trim().toLowerCase());
       try {
         localStorage.setItem("fylshare_rewards_email", rewardEmail.trim().toLowerCase());
       } catch {
         // ignore
       }
     }
-    if (currentGeo.city) formData.append("city", currentGeo.city);
-    if (currentGeo.region) formData.append("region", currentGeo.region);
-    if (currentGeo.countryCode) formData.append("countryCode", currentGeo.countryCode);
-    if (currentGeo.countryName) formData.append("countryName", currentGeo.countryName);
-    files.forEach((file) => formData.append("files", file));
 
-    // One event ID per upload attempt: network retries with the same ID never double-count
-    const uploadEventId = newEventId("up");
-    uploadEventIdRef.current = uploadEventId;
+    const sendMultipartFallback = () =>
+      new Promise((resolve, reject) => {
+        const formData = new FormData();
+        formData.append("name", label.trim().slice(0, 80));
+        formData.append("size", String(totalSize));
+        formData.append("termsAccepted", qualityTermsAccepted ? "true" : "false");
+        if (rewardEmail.trim()) {
+          formData.append("rewardEmail", rewardEmail.trim().toLowerCase());
+        }
+        if (currentGeo.city) formData.append("city", currentGeo.city);
+        if (currentGeo.region) formData.append("region", currentGeo.region);
+        if (currentGeo.countryCode) formData.append("countryCode", currentGeo.countryCode);
+        if (currentGeo.countryName) formData.append("countryName", currentGeo.countryName);
+        files.forEach((file) => formData.append("files", file));
 
-    try {
-      const responseData = await new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhrRef.current = xhr;
         xhr.open("POST", `${config.API_BASE_URL}/api/uploads`, true);
@@ -339,6 +345,135 @@ export default function Home() {
 
         xhr.send(formData);
       });
+
+    try {
+      let responseData = null;
+      let useMultipart = true;
+      let directFatalError = false;
+
+      // Attempt fast Direct-to-Firebase Storage upload (zero bytes routed through Render Node RAM)
+      try {
+        const initRes = await fetch(`${config.API_BASE_URL}/api/uploads/init`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...activityHeaders({ "X-Event-Id": uploadEventId }),
+          },
+          body: JSON.stringify({
+            files: files.map((f) => ({
+              name: f.name,
+              size: f.size,
+              type: f.type || "application/octet-stream",
+            })),
+            termsAccepted: qualityTermsAccepted,
+          }),
+        });
+
+        const initData = await initRes.json().catch(() => ({}));
+        if (!initRes.ok) {
+          if (initRes.status === 400 || initRes.status === 429) {
+            directFatalError = true;
+            throw new Error(initData.error || "Upload rejected by server policy.");
+          }
+        } else if (
+          initData.mode === "direct_gcs" &&
+          Array.isArray(initData.files) &&
+          initData.pendingUploadToken
+        ) {
+          useMultipart = false;
+          let uploadedSoFar = 0;
+          const totalTransferBytes = Math.max(1, totalSize);
+
+          const uploadSingleDirectFile = (fileObj, signedMeta, baseOffset) =>
+            new Promise((resolve, reject) => {
+              const xhr = new XMLHttpRequest();
+              xhrRef.current = xhr;
+              xhr.open("PUT", signedMeta.uploadUrl, true);
+              xhr.setRequestHeader("Content-Type", signedMeta.type || "application/octet-stream");
+
+              xhr.upload.onprogress = (event) => {
+                if (event.lengthComputable) {
+                  const combined = baseOffset + event.loaded;
+                  const pct = Math.min(99, Math.round((combined / totalTransferBytes) * 100));
+                  setBytesUploadedPct(pct);
+                }
+              };
+
+              xhr.onload = () => {
+                xhrRef.current = null;
+                if (xhr.status >= 200 && xhr.status < 300) {
+                  resolve(fileObj.size || 0);
+                } else {
+                  reportUploadTelemetry(uploadEventId, "failed");
+                  reject(new Error(`Cloud storage rejected "${fileObj.name}" (${xhr.status}).`));
+                }
+              };
+
+              xhr.onerror = () => {
+                xhrRef.current = null;
+                reportUploadTelemetry(uploadEventId, "failed");
+                reject(new Error("Direct upload connection failed."));
+              };
+
+              xhr.onabort = () => {
+                xhrRef.current = null;
+                reject(new Error("ABORTED"));
+              };
+
+              xhr.send(fileObj);
+            });
+
+          for (let i = 0; i < files.length; i++) {
+            if (uploadCancelledRef.current) throw new Error("ABORTED");
+            const fileObj = files[i];
+            const signedMeta = initData.files[i];
+            if (!signedMeta || !signedMeta.uploadUrl) {
+              throw new Error("Signed upload URL missing.");
+            }
+            const fileSizeSent = await uploadSingleDirectFile(fileObj, signedMeta, uploadedSoFar);
+            uploadedSoFar += fileSizeSent;
+            setBytesUploadedPct(
+              Math.min(100, Math.round((uploadedSoFar / totalTransferBytes) * 100))
+            );
+          }
+
+          if (uploadCancelledRef.current) throw new Error("ABORTED");
+          setBytesUploadedPct(100);
+          setUploadState("processing");
+
+          const completeRes = await fetch(`${config.API_BASE_URL}/api/uploads/complete`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...activityHeaders({ "X-Event-Id": uploadEventId }),
+            },
+            body: JSON.stringify({
+              pendingUploadToken: initData.pendingUploadToken,
+              name: label.trim().slice(0, 80),
+              termsAccepted: qualityTermsAccepted,
+              rewardEmail: rewardEmail.trim().toLowerCase() || undefined,
+              city: currentGeo.city || undefined,
+              region: currentGeo.region || undefined,
+              countryCode: currentGeo.countryCode || undefined,
+              countryName: currentGeo.countryName || undefined,
+            }),
+          });
+          const completeData = await completeRes.json().catch(() => ({}));
+          if (!completeRes.ok) {
+            throw new Error(completeData.error || "Could not finalize upload.");
+          }
+          responseData = completeData;
+        }
+      } catch (directErr) {
+        if (directErr.message === "ABORTED" || !useMultipart || directFatalError) {
+          throw directErr;
+        }
+      }
+
+      if (useMultipart) {
+        if (uploadCancelledRef.current) throw new Error("ABORTED");
+        responseData = await sendMultipartFallback();
+      }
 
       const shareUrl = responseData.shareToken
         ? `${window.location.origin}/search?token=${encodeURIComponent(
