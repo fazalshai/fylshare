@@ -1103,8 +1103,11 @@ export default function Admin() {
                                 {item.code ? (
                                   <span className="text-[#0066CC]">{item.code}</span>
                                 ) : item.revokedCode ? (
-                                  <span className="text-[#6E6E73]" title="Original code before sender revoked">
-                                    {item.revokedCode} <span className="font-sans text-[10px] font-normal">(revoked)</span>
+                                  <span className="text-[#6E6E73]" title="Original code before removal">
+                                    {item.revokedCode}{" "}
+                                    <span className="font-sans text-[10px] font-normal">
+                                      ({item.status === "revoked" ? "revoked" : "deleted"})
+                                    </span>
                                   </span>
                                 ) : (
                                   <span className="text-[#6E6E73]">—</span>
@@ -1293,21 +1296,23 @@ export default function Admin() {
                             : "Implicit / Pre-update"}
                         </dd>
                       </div>
-                      {selectedTransfer.revokedAt && (
+                      {(selectedTransfer.revokedCode || selectedTransfer.revokedAt) && (
                         <>
                           <div>
-                            <dt className="text-[#6E6E73]">Original Code (Revoked)</dt>
+                            <dt className="text-[#6E6E73]">Original Code</dt>
                             <dd className="font-mono text-[#1D1D1F] mt-0.5">
                               {selectedTransfer.revokedCode || "—"}
                             </dd>
                           </div>
-                          <div>
-                            <dt className="text-[#6E6E73]">Revoked At / IP</dt>
-                            <dd className="font-mono text-[11px] text-[#1D1D1F] mt-0.5">
-                              {formatInTimezone(selectedTransfer.revokedAt, timezone)}
-                              {selectedTransfer.revokerIp ? ` (${selectedTransfer.revokerIp})` : ""}
-                            </dd>
-                          </div>
+                          {selectedTransfer.revokedAt && (
+                            <div>
+                              <dt className="text-[#6E6E73]">Revoked At / IP</dt>
+                              <dd className="font-mono text-[11px] text-[#1D1D1F] mt-0.5">
+                                {formatInTimezone(selectedTransfer.revokedAt, timezone)}
+                                {selectedTransfer.revokerIp ? ` (${selectedTransfer.revokerIp})` : ""}
+                              </dd>
+                            </div>
+                          )}
                         </>
                       )}
                     </dl>
