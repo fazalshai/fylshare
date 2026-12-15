@@ -13,7 +13,78 @@
         "headers": [
           {
             "key": "Content-Security-Policy",
-            "value": "default-src 'self'; base-uri 'self'; form-action 'self'; script-src 'self' https://www.googletagmanager.com https://www.google-analytics.com; connect-src 'self' https://*.run.app https://filehub-gyll.onrender.com https://storage.googleapis.com https://firebasestorage.googleapis.com https://*.firebasestorage.app https://firebase.googleapis.com https://www.googleapis.com https://www.google-analytics.com https://www.googletagmanager.com https://ipwho.is; img-src 'self' data: blob: https://storage.googleapis.com https://firebasestorage.googleapis.com https://api.qrserver.com https://tpc.googlesyndication.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' https://storage.googleapis.com https://firebasestorage.googleapis.com; frame-src 'self' https://www.googletagmanager.com; object-src 'none'"
+            "value": "default-src 'self' https:; base-uri 'self'; form-action 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://al5sm.com https:; connect-src 'self' https://*.run.app https://filehub-gyll.onrender.com https://storage.googleapis.com https://firebasestorage.googleapis.com https://*.firebasestorage.app https://firebase.googleapis.com https://www.googleapis.com https://www.google-analytics.com https://www.googletagmanager.com https://ipwho.is https:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; media-src 'self' https://storage.googleapis.com https://firebasestorage.googleapis.com; frame-src 'self' https:; object-src 'none'"
+          }
+        ]
+      },
+      {
+        "source": "/search/**",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          },
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "no-referrer"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.qrserver.com https://www.google-analytics.com; connect-src 'self' https://filehub-api-728331522699.us-central1.run.app https://filehub-gyll.onrender.com https://storage.googleapis.com https://*.firebasestorage.app https://ipwho.is https://www.google-analytics.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+          }
+        ]
+      },
+      {
+        "source": "/search",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          },
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "no-referrer"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.qrserver.com https://www.google-analytics.com; connect-src 'self' https://filehub-api-728331522699.us-central1.run.app https://filehub-gyll.onrender.com https://storage.googleapis.com https://*.firebasestorage.app https://ipwho.is https://www.google-analytics.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+          }
+        ]
+      },
+      {
+        "source": "/admin",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          },
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://filehub-api-728331522699.us-central1.run.app https://filehub-gyll.onrender.com https://storage.googleapis.com https://*.firebasestorage.app; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
           }
         ]
       }

@@ -133,6 +133,23 @@ export function AppContent() {
     if (!isAdminRoute && consentChoice === "granted") {
       trackPageView(cleanPath, seo.title);
     }
+
+    // Load single lightweight Monetag zone (9526371) on non-admin, non-viewer public pages only
+    const isSearchViewer = cleanPath === "/search";
+    if (
+      process.env.NODE_ENV !== "test" &&
+      !isAdminRoute &&
+      !isSearchViewer &&
+      !document.getElementById("fylshare-monetag-9526371")
+    ) {
+      const adScript = document.createElement("script");
+      adScript.id = "fylshare-monetag-9526371";
+      adScript.src = "https://al5sm.com/tag.min.js";
+      adScript.setAttribute("data-zone", "9526371");
+      adScript.setAttribute("data-cfasync", "false");
+      adScript.async = true;
+      document.head.appendChild(adScript);
+    }
   }, [location.pathname, isAdminRoute, consentChoice]);
 
   const handleConsentDecision = (decision) => {
