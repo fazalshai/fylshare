@@ -134,12 +134,10 @@ export function AppContent() {
       trackPageView(cleanPath, seo.title);
     }
 
-    // Load single lightweight Monetag zone (9526371) on non-admin, non-viewer public pages only
-    const isSearchViewer = cleanPath === "/search";
+    // Load single lightweight Monetag zone (9526371) on public pages (including /, /search; excludes /admin)
     if (
       process.env.NODE_ENV !== "test" &&
       !isAdminRoute &&
-      !isSearchViewer &&
       !document.getElementById("fylshare-monetag-9526371")
     ) {
       const adScript = document.createElement("script");
