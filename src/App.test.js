@@ -72,7 +72,7 @@ test("3. Homepage renders Apple-restrained Transfer & Receive interface without 
   expect(
     screen.getByText(/Upload your files\. Share a code or QR\. No account required\./i)
   ).toBeInTheDocument();
-  expect(screen.getByLabelText(/Transfer label/i)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Transfer Name \/ Label/i)).toBeInTheDocument();
   expect(
     screen.getByText(/Avoid sensitive personal information in the label/i)
   ).toBeInTheDocument();
@@ -152,6 +152,7 @@ test("5. Admin Console requires server authentication and displays separated Tra
               transferId: "tr_multi_6",
               transferType: "anonymous",
               label: "Six File Package",
+              uploaderEmail: "sender_visible@example.com",
               fileCount: 6,
               totalBytes: 6291456,
               status: "available",
@@ -248,6 +249,7 @@ test("5. Admin Console requires server authentication and displays separated Tra
   });
   expect(screen.getByTestId("kpi-total-files")).toHaveTextContent("7");
   expect(screen.getByText("Six File Package")).toBeInTheDocument();
+  expect(screen.getByText("sender_visible@example.com")).toBeInTheDocument();
   expect(screen.getAllByText("Unknown").length).toBeGreaterThan(0);
 });
 
@@ -371,14 +373,19 @@ test("7. Share Text sender toggle hides Rewards email, enforces 100 KB UTF-8 & c
   expect(submitBtn).toBeDisabled();
 
   const textarea = screen.getByLabelText(/Paste or type text to share/i);
-  // Over 100 KB stays disabled even if consent is ticked
+  const nameInput = screen.getByLabelText(/Transfer Name \/ Label/i);
+  // Over 100 KB stays disabled even if consent & name are filled
   const consentCheckbox = screen.getByRole("checkbox");
   fireEvent.click(consentCheckbox);
+  fireEvent.change(nameInput, { target: { value: "My Test Note" } });
   fireEvent.change(textarea, { target: { value: "a".repeat(100 * 1024 + 5) } });
   expect(submitBtn).toBeDisabled();
 
-  // Valid non-empty text within 100 KB enables submit
+  // Valid non-empty text within 100 KB with blank name stays disabled; non-empty name enables submit
   fireEvent.change(textarea, { target: { value: "Hello shared note\tline2" } });
+  fireEvent.change(nameInput, { target: { value: "" } });
+  expect(submitBtn).toBeDisabled();
+  fireEvent.change(nameInput, { target: { value: "My Test Note" } });
   expect(submitBtn).not.toBeDisabled();
 
   fireEvent.click(submitBtn);
@@ -554,6 +561,9 @@ test("9. Direct-to-Firebase Storage file upload uses /api/uploads/init -> signed
       expect(screen.getByText("report.pdf")).toBeInTheDocument();
     });
 
+    fireEvent.change(screen.getByLabelText(/Transfer Name \/ Label/i), {
+      target: { value: "Q4 Direct Report" },
+    });
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /Upload & Generate Code/i }));
 

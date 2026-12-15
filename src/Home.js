@@ -227,6 +227,11 @@ export default function Home() {
       return;
     }
 
+    if (!label.trim()) {
+      setUploadErrorMsg("Please enter a transfer name or label before uploading.");
+      return;
+    }
+
     if (!qualityTermsAccepted) {
       setUploadErrorMsg(
         "Please accept the Terms, Privacy Notice, and quality/location monitoring agreement before uploading."
@@ -360,6 +365,7 @@ export default function Home() {
             ...activityHeaders({ "X-Event-Id": uploadEventId }),
           },
           body: JSON.stringify({
+            name: label.trim().slice(0, 80),
             files: files.map((f) => ({
               name: f.name,
               size: f.size,
@@ -541,9 +547,14 @@ export default function Home() {
   const isTextReadyToSubmit =
     textShareContent.trim().length > 0 &&
     textByteCount <= MAX_TEXT_SHARE_BYTES &&
+    label.trim().length > 0 &&
     qualityTermsAccepted;
 
   const handleTextSubmit = async () => {
+    if (!label.trim()) {
+      setUploadErrorMsg("Please enter a transfer name or label before sharing.");
+      return;
+    }
     if (!textShareContent.trim()) {
       setUploadErrorMsg("Paste or enter some text before sharing.");
       return;
@@ -1137,29 +1148,33 @@ export default function Home() {
                   </div>
                 )}
 
-                {/* Optional Transfer Label */}
+                {/* Required Transfer Name / Label */}
                 <div>
                   <label
                     htmlFor="transfer-label-input"
                     className="block text-[13px] font-medium text-[#1D1D1F] mb-1"
                   >
-                    Transfer label{" "}
-                    <span className="text-[#6E6E73] font-normal">(optional)</span>
+                    Transfer Name / Label{" "}
+                    <span className="text-red-600 font-semibold">*</span>
                   </label>
                   <input
                     id="transfer-label-input"
                     type="text"
+                    required
                     maxLength={80}
-                    placeholder="e.g., Q4 Slides, Architecture Drafts"
+                    placeholder="e.g., Q4 Slides, Invoice, Meeting Notes (required)"
                     value={label}
-                    onChange={(e) => setLabel(e.target.value)}
+                    onChange={(e) => {
+                      setLabel(e.target.value);
+                      if (uploadErrorMsg) setUploadErrorMsg("");
+                    }}
                     disabled={
                       uploadState === "uploading" || uploadState === "processing"
                     }
                     className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D2D2D7] text-[14px] text-[#1D1D1F] placeholder-[#6E6E73]/70 focus:border-[#0066CC]"
                   />
                   <p className="text-[11px] text-[#6E6E73] mt-1">
-                    Visible to anyone with your retrieval code. Avoid sensitive personal information in the label.
+                    Required. Visible to recipients and in Admin logs. Avoid sensitive personal information in the label.
                   </p>
                 </div>
 

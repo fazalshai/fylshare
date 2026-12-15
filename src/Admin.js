@@ -1113,8 +1113,13 @@ export default function Admin() {
                                   <span className="text-[#6E6E73]">—</span>
                                 )}
                               </td>
-                              <td className="py-3 px-4 max-w-[180px] truncate text-[#1D1D1F] font-medium">
-                                {item.label}
+                              <td className="py-3 px-4 max-w-[200px] text-[#1D1D1F] font-medium">
+                                <div className="truncate">{item.label}</div>
+                                {item.uploaderEmail && (
+                                  <div className="text-[11px] font-normal text-[#0066CC] truncate">
+                                    {item.uploaderEmail}
+                                  </div>
+                                )}
                               </td>
                               <td className="py-3 px-4 whitespace-nowrap text-[#1D1D1F]">
                                 <span
@@ -1286,6 +1291,12 @@ export default function Admin() {
                         <dt className="text-[#6E6E73]">Uploader IP (Audit)</dt>
                         <dd className="font-mono text-[11px] text-[#1D1D1F] mt-0.5">
                           {selectedTransfer.uploaderIp || "Pre-audit record"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[#6E6E73]">Email ID (Optional)</dt>
+                        <dd className="text-[12px] text-[#1D1D1F] mt-0.5 break-all">
+                          {selectedTransfer.uploaderEmail || "—"}
                         </dd>
                       </div>
                       <div>
