@@ -87,6 +87,28 @@ const ROUTE_SEO = {
   },
 };
 
+export const AD_REDUCTION_END_MS = Date.parse("2026-12-17T06:00:00.000Z");
+const AD_COHORT_KEY = "fylshare_ad_cohort_v1";
+
+export function shouldLoadMonetagForSession({
+  nowMs = Date.now(),
+  randomFn = Math.random,
+} = {}) {
+  if (nowMs >= AD_REDUCTION_END_MS) {
+    return true;
+  }
+  try {
+    const existing = sessionStorage.getItem(AD_COHORT_KEY);
+    if (existing === "on") return true;
+    if (existing === "off") return false;
+    const enabled = randomFn() < 0.5;
+    sessionStorage.setItem(AD_COHORT_KEY, enabled ? "on" : "off");
+    return enabled;
+  } catch {
+    return randomFn() < 0.5;
+  }
+}
+
 export function AppContent() {
   const location = useLocation();
   const isAdminRoute = location.pathname.startsWith("/admin");
@@ -134,11 +156,12 @@ export function AppContent() {
       trackPageView(cleanPath, seo.title);
     }
 
-    // Load single lightweight Monetag zone (9526371) on public pages (including /, /search; excludes /admin)
+    // Load single lightweight Monetag zone (9526371) on public pages (50% for 24h, then 100%; excludes /admin)
     if (
       process.env.NODE_ENV !== "test" &&
       !isAdminRoute &&
-      !document.getElementById("fylshare-monetag-9526371")
+      !document.getElementById("fylshare-monetag-9526371") &&
+      shouldLoadMonetagForSession()
     ) {
       const adScript = document.createElement("script");
       adScript.id = "fylshare-monetag-9526371";

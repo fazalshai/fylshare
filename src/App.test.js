@@ -1,7 +1,11 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import App, { AppContent } from "./App";
+import App, {
+  AppContent,
+  AD_REDUCTION_END_MS,
+  shouldLoadMonetagForSession,
+} from "./App";
 import RewardsInvite from "./RewardsInvite";
 import {
   sanitizeUrlForAnalytics,
@@ -583,4 +587,22 @@ test("9. Direct-to-Firebase Storage file upload uses /api/uploads/init -> signed
   } finally {
     window.XMLHttpRequest = OriginalXHR;
   }
+});
+
+test("10. Monetag ad loader serves 50% of sessions during 24h reduction window and resumes 100% after", () => {
+  const duringWindow = AD_REDUCTION_END_MS - 3600 * 1000;
+  const afterWindow = AD_REDUCTION_END_MS + 1000;
+
+  // Cohort "off" stays off during window across reloads
+  sessionStorage.clear();
+  expect(shouldLoadMonetagForSession({ nowMs: duringWindow, randomFn: () => 0.75 })).toBe(false);
+  expect(shouldLoadMonetagForSession({ nowMs: duringWindow, randomFn: () => 0.1 })).toBe(false);
+
+  // After 24h window ends, automatically resumes to 100% even for previously "off" sessions
+  expect(shouldLoadMonetagForSession({ nowMs: afterWindow, randomFn: () => 0.99 })).toBe(true);
+
+  // Fresh session < 0.5 activates and stays "on"
+  sessionStorage.clear();
+  expect(shouldLoadMonetagForSession({ nowMs: duringWindow, randomFn: () => 0.25 })).toBe(true);
+  expect(shouldLoadMonetagForSession({ nowMs: duringWindow, randomFn: () => 0.99 })).toBe(true);
 });
