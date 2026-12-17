@@ -51,6 +51,7 @@ export default function Workspace() {
   const [authLoading, setAuthLoading] = useState(false);
 
   const [uploadMode, setUploadMode] = useState("files"); // "files" | "text"
+  const [fileLabel, setFileLabel] = useState("");
   const [uploadFiles, setUploadFiles] = useState([]);
   const [uploadState, setUploadState] = useState("idle"); // "idle" | "uploading" | "processing"
   const [uploadPct, setUploadPct] = useState(0);
@@ -150,11 +151,16 @@ export default function Workspace() {
 
   const handleUpload = async () => {
     if (uploadFiles.length === 0) return;
+    if (!fileLabel.trim()) {
+      triggerToast("Please enter a File Name / Label to distinguish this upload.", "error");
+      return;
+    }
     setUploadState("uploading");
     setUploadPct(0);
 
     const formData = new FormData();
     formData.append("boxName", boxName);
+    formData.append("label", fileLabel.trim().slice(0, 80));
     uploadFiles.forEach((f) => formData.append("files", f));
 
     try {
@@ -198,6 +204,7 @@ export default function Workspace() {
       });
 
       setUploadFiles([]);
+      setFileLabel("");
       setUploadState("idle");
       setUploadPct(0);
       if (resData.files) {
@@ -488,7 +495,30 @@ export default function Workspace() {
               </div>
 
               {uploadMode === "files" ? (
-                <>
+                <div className="space-y-3">
+                  <div>
+                    <label
+                      htmlFor="ws-file-label"
+                      className="block text-[12px] font-medium text-[#1D1D1F] mb-1"
+                    >
+                      File Name / Label <span className="text-red-600">*</span>
+                    </label>
+                    <input
+                      id="ws-file-label"
+                      type="text"
+                      required
+                      maxLength={80}
+                      value={fileLabel}
+                      onChange={(e) => setFileLabel(e.target.value)}
+                      placeholder="e.g., Client Contract, Passport Scan"
+                      disabled={uploadState !== "idle"}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#D2D2D7] text-[13px] text-[#1D1D1F] placeholder-[#6E6E73]/70 focus:border-[#0066CC]"
+                    />
+                    <p className="text-[11px] text-[#6E6E73] mt-1">
+                      Used to clearly distinguish this upload in Stored Files.
+                    </p>
+                  </div>
+
                   <div
                     {...getRootProps()}
                     className={`rounded-xl border border-dashed p-6 text-center transition-colors cursor-pointer ${
@@ -550,17 +580,23 @@ export default function Workspace() {
                         </div>
                       )}
 
+                      {uploadFiles.length > 0 && !fileLabel.trim() && (
+                        <p className="text-[11px] text-amber-700 font-medium">
+                          Enter a File Name / Label above before uploading.
+                        </p>
+                      )}
+
                       <button
                         type="button"
                         onClick={handleUpload}
-                        disabled={uploadState !== "idle"}
-                        className="w-full py-2.5 rounded-xl bg-[#0066CC] hover:bg-[#0055B3] disabled:opacity-50 text-white font-semibold text-[13px]"
+                        disabled={uploadState !== "idle" || !fileLabel.trim()}
+                        className="w-full py-2.5 rounded-xl bg-[#0066CC] hover:bg-[#0055B3] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-[13px]"
                       >
                         {uploadState === "idle" ? "Upload to Box" : "Uploading..."}
                       </button>
                     </div>
                   )}
-                </>
+                </div>
               ) : (
                 <form onSubmit={handleSaveTextNote} className="space-y-3">
                   <div>
@@ -655,9 +691,10 @@ export default function Workspace() {
                         </div>
                         <div className="min-w-0">
                           <p className="text-[14px] font-semibold text-[#1D1D1F] truncate">
-                            {f.name}
+                            {f.label || f.name}
                           </p>
-                          <p className="text-[11px] text-[#6E6E73]">
+                          <p className="text-[11px] text-[#6E6E73] truncate">
+                            {f.label && f.label !== f.name ? `${f.name} · ` : ""}
                             {formatBytes(f.size)}
                             {f.code ? ` · File Code: ${f.code}` : ""}
                           </p>

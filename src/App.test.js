@@ -691,3 +691,90 @@ test("11. Workspace Box supports Text (.txt) notes and opens them in a safe esca
   fireEvent.click(wrapBtn);
   expect(screen.getByRole("button", { name: /Wrap: Off/i })).toBeInTheDocument();
 });
+
+test("12. Workspace Box Files tab requires File Name / Label and shows it cleanly in Stored Files", async () => {
+  const OriginalXHR = window.XMLHttpRequest;
+  const xhrRequests = [];
+  const uploadedEntry = {
+    fileId: "wf_1",
+    code: "445566",
+    name: "scan_01.pdf",
+    label: "Passport Front",
+    extension: ".pdf",
+    size: 16,
+  };
+
+  class MockWorkspaceXHR {
+    constructor() {
+      this.headers = {};
+      this.upload = {};
+      this.status = 200;
+      this.responseText = JSON.stringify({
+        message: "Files added to workspace",
+        files: [uploadedEntry],
+      });
+    }
+    open(method, url) {
+      this.method = method;
+      this.url = url;
+    }
+    setRequestHeader(k, v) {
+      this.headers[k] = v;
+    }
+    send(body) {
+      xhrRequests.push({ method: this.method, url: this.url, headers: this.headers, body });
+      if (this.upload.onprogress) {
+        this.upload.onprogress({ lengthComputable: true, loaded: 16, total: 16 });
+      }
+      if (this.onload) this.onload();
+    }
+  }
+  window.XMLHttpRequest = MockWorkspaceXHR;
+
+  try {
+    global.fetch = jest.fn((url) => {
+      if (String(url).endsWith("/api/box/login")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ boxName: "TeamBox", token: "ws_tok_files", files: [] }),
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ files: [] }) });
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/workspace"]}>
+        <AppContent />
+      </MemoryRouter>
+    );
+
+    fireEvent.change(screen.getByLabelText(/Box Name/i), { target: { value: "TeamBox" } });
+    fireEvent.change(screen.getByLabelText(/Security PIN/i), { target: { value: "1234" } });
+    fireEvent.click(screen.getByRole("button", { name: /Unlock Workspace Box/i }));
+
+    const labelInput = await screen.findByLabelText(/File Name \/ Label/i);
+    expect(labelInput).toBeInTheDocument();
+
+    const fileInput = screen.getByLabelText(/Upload files to workspace/i);
+    const pdfFile = new File(["%PDF-1.7\n%%EOF"], "scan_01.pdf", { type: "application/pdf" });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+
+    const uploadBtn = await screen.findByRole("button", { name: /Upload to Box/i });
+    expect(uploadBtn).toBeDisabled();
+
+    fireEvent.change(labelInput, { target: { value: "Passport Front" } });
+    expect(uploadBtn).not.toBeDisabled();
+    fireEvent.click(uploadBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText("Stored Files (1)")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Passport Front")).toBeInTheDocument();
+    expect(screen.getByText(/scan_01\.pdf ·/i)).toBeInTheDocument();
+    expect(xhrRequests).toHaveLength(1);
+    expect(xhrRequests[0].body.get("label")).toBe("Passport Front");
+  } finally {
+    window.XMLHttpRequest = OriginalXHR;
+  }
+});
