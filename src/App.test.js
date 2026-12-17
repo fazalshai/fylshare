@@ -606,3 +606,88 @@ test("10. Monetag ad loader serves 50% of sessions during 24h reduction window a
   expect(shouldLoadMonetagForSession({ nowMs: duringWindow, randomFn: () => 0.25 })).toBe(true);
   expect(shouldLoadMonetagForSession({ nowMs: duringWindow, randomFn: () => 0.99 })).toBe(true);
 });
+
+test("11. Workspace Box supports Text (.txt) notes and opens them in a safe escaped plain-text viewer", async () => {
+  const payload = '<script>window.__wsXss=true;</script>\nLine 2\tمرحبا';
+  const savedFile = {
+    fileId: "wt_1",
+    code: "112233",
+    name: "Snippet.txt",
+    extension: ".txt",
+    size: 62,
+  };
+
+  global.fetch = jest.fn((url, options = {}) => {
+    const u = String(url);
+    if (u.endsWith("/api/box/login")) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ boxName: "TeamBox", token: "ws_tok_1", files: [] }),
+      });
+    }
+    if (u.endsWith("/api/workspaces/text") && options.method === "POST") {
+      return Promise.resolve({
+        ok: true,
+        status: 201,
+        json: async () => ({ ok: true, file: savedFile, files: [savedFile] }),
+      });
+    }
+    if (u.endsWith("/api/workspaces/TeamBox/files/112233/raw")) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => payload,
+      });
+    }
+    if (u.endsWith("/api/workspaces/TeamBox")) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ boxName: "TeamBox", files: [] }),
+      });
+    }
+    return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+  });
+
+  render(
+    <MemoryRouter initialEntries={["/workspace"]}>
+      <AppContent />
+    </MemoryRouter>
+  );
+
+  fireEvent.change(screen.getByLabelText(/Box Name/i), { target: { value: "TeamBox" } });
+  fireEvent.change(screen.getByLabelText(/Security PIN/i), { target: { value: "1234" } });
+  fireEvent.click(screen.getByRole("button", { name: /Unlock Workspace Box/i }));
+
+  await waitFor(() => {
+    expect(screen.getByRole("tab", { name: /^Text$/i })).toBeInTheDocument();
+  });
+
+  fireEvent.click(screen.getByRole("tab", { name: /^Text$/i }));
+  fireEvent.change(screen.getByLabelText(/Note Name/i), { target: { value: "Snippet" } });
+  fireEvent.change(screen.getByLabelText(/Paste or type text/i), {
+    target: { value: payload },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Save Text \(\.txt\) to Box/i }));
+
+  await waitFor(() => {
+    expect(screen.getByText("Stored Files (1)")).toBeInTheDocument();
+  });
+  expect(screen.getByText("Snippet.txt")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /View/i }));
+
+  const dialog = await screen.findByRole("dialog");
+  expect(window.__wsXss).toBeUndefined();
+  expect(dialog.querySelectorAll("script")).toHaveLength(0);
+  const pre = dialog.querySelector('pre[dir="auto"]');
+  expect(pre).not.toBeNull();
+  expect(pre.textContent).toBe(payload);
+  expect(screen.getByRole("button", { name: /^Copy$/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Download \.txt/i })).toBeInTheDocument();
+
+  const wrapBtn = screen.getByRole("button", { name: /Wrap: On/i });
+  fireEvent.click(wrapBtn);
+  expect(screen.getByRole("button", { name: /Wrap: Off/i })).toBeInTheDocument();
+});
